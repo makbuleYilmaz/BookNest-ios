@@ -59,21 +59,7 @@ class KitapDetaySayfasi extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 16),
-            const Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(Icons.star, color: Colors.amber, size: 20),
-                Icon(Icons.star, color: Colors.amber, size: 20),
-                Icon(Icons.star, color: Colors.amber, size: 20),
-                Icon(Icons.star, color: Colors.amber, size: 20),
-                Icon(Icons.star_half, color: Colors.amber, size: 20),
-                SizedBox(width: 8),
-                Text(
-                  '4.25 · 3,421 ratings',
-                  style: TextStyle(color: Colors.grey, fontSize: 13),
-                ),
-              ],
-            ),
+            _buildPuan(context),
             const SizedBox(height: 24),
             _buildRafButonu(context),
             const SizedBox(height: 24),
@@ -82,6 +68,69 @@ class KitapDetaySayfasi extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  // Kullanıcının kendi puanı - yıldızlara dokunarak puan verilir
+  Widget _buildPuan(BuildContext context) {
+    return ListenableBuilder(
+      listenable: RafYoneticisi.instance,
+      builder: (context, _) {
+        final puan = RafYoneticisi.instance.kayit(kitap)?.puan ?? 0;
+        return Column(
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                for (int i = 1; i <= 5; i++)
+                  GestureDetector(
+                    // Aynı yıldıza tekrar basınca puan kaldırılır
+                    onTap: () => _puanVer(context, i == puan ? 0 : i),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 2),
+                      child: Icon(
+                        i <= puan ? Icons.star : Icons.star_border,
+                        color: i <= puan ? Colors.amber : Colors.grey,
+                        size: 32,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              puan == 0 ? 'Rate this book' : 'Your rating: $puan/5',
+              style: const TextStyle(color: Colors.grey, fontSize: 13),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  void _puanVer(BuildContext context, int puan) {
+    final yonetici = RafYoneticisi.instance;
+    final mesaj = ScaffoldMessenger.of(context);
+
+    if (!yonetici.girisYapildi) {
+      mesaj.hideCurrentSnackBar();
+      mesaj.showSnackBar(
+        const SnackBar(
+          content: Text('Log in from the Profile tab to rate books.'),
+        ),
+      );
+      return;
+    }
+
+    // Kitap rafta değilse Goodreads'teki gibi "Read" rafına eklenir
+    if (yonetici.kayit(kitap) == null) {
+      if (puan == 0) return;
+      yonetici.rafaEkle(kitap, RafTuru.okudum);
+      mesaj.hideCurrentSnackBar();
+      mesaj.showSnackBar(
+        const SnackBar(content: Text('Added to "Read" and rated')),
+      );
+    }
+    yonetici.puanVer(kitap, puan);
   }
 
   // "About this book" kutusu - kitabın kendi açıklamasını gösterir
