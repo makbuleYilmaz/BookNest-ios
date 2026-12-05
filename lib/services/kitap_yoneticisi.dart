@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../data/ornek_listeler.dart';
 import '../models/kitap_model.dart';
+import 'api_servisi.dart';
 import 'favori_yoneticisi.dart';
 import 'raf_yoneticisi.dart';
 
@@ -11,14 +12,14 @@ import 'raf_yoneticisi.dart';
 // (Şimdilik sadece bellekte, uygulama kapanınca örnek listelere döner.)
 class KitapYoneticisi extends ChangeNotifier {
   KitapYoneticisi._()
-      : _listeler = anaSayfaListeleri
-            .map(
-              (l) => KitapListesiModel(
-                baslik: l.baslik,
-                kitaplar: List.of(l.kitaplar),
-              ),
-            )
-            .toList();
+    : _listeler = anaSayfaListeleri
+          .map(
+            (l) => KitapListesiModel(
+              baslik: l.baslik,
+              kitaplar: List.of(l.kitaplar),
+            ),
+          )
+          .toList();
 
   static final KitapYoneticisi instance = KitapYoneticisi._();
 
@@ -50,6 +51,39 @@ class KitapYoneticisi extends ChangeNotifier {
               k.tur.toLowerCase().contains(s),
         )
         .toList();
+  }
+
+  // ---------------- VERİTABANINDAN YÜKLEME ----------------
+
+  bool _apiYuklendi = false;
+
+  // Web API'sinden kitapları çeker ve kategorilerine göre
+  // elle eklenen listelerin ALTINA yeni listeler olarak ekler.
+  // Elle eklenen listelere dokunmaz. Web kapalıysa sessizce geçer.
+  Future<void> apidenYukle() async {
+    if (_apiYuklendi) return;
+    try {
+      final kitaplar = await ApiServisi.kitaplariGetir();
+
+      // Elle eklenen listelerde zaten olan kitabı ikinci kez gösterme
+      final mevcut = tumKitaplar.map(_anahtar).toSet();
+
+      final Map<String, List<KitapModel>> kategoriler = {};
+      for (final kitap in kitaplar) {
+        if (mevcut.contains(_anahtar(kitap))) continue;
+        final kategori = kitap.tur.isEmpty ? 'Other' : kitap.tur;
+        kategoriler.putIfAbsent(kategori, () => []).add(kitap);
+      }
+
+      kategoriler.forEach((kategori, liste) {
+        _listeler.add(KitapListesiModel(baslik: kategori, kitaplar: liste));
+      });
+
+      _apiYuklendi = true;
+      notifyListeners();
+    } catch (e) {
+      debugPrint('Veritabanından kitaplar alınamadı: $e');
+    }
   }
 
   // ---------------- KİTAP İŞLEMLERİ ----------------
