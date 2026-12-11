@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../core/sabitler.dart';
+import '../models/oturum_model.dart';
 import '../models/raf_turu.dart';
+import '../services/api_servisi.dart';
 import '../services/favori_yoneticisi.dart';
 import '../services/kullanici_deposu.dart';
 import '../services/raf_yoneticisi.dart';
@@ -27,6 +29,7 @@ class _ProfilePageState extends State<ProfilePage> {
 
   bool _isRegistering = false;
   bool _yukleniyor = true;
+  bool _gonderiliyor = false; // web cevap verene kadar buton kilitli
 
   final TextEditingController _nameController = TextEditingController();
   final TextEditingController _emailController = TextEditingController();
@@ -38,25 +41,25 @@ class _ProfilePageState extends State<ProfilePage> {
     _verileriYukle();
   }
 
-  // Kayıtlı kullanıcıları ve açık oturumu hafızadan okur
+  // Açık oturumu (webden alınmış token ve bilgileri) hafızadan okur
   Future<void> _verileriYukle() async {
+    // Eski yerel kullanıcı listesi şimdilik sadece hesap ayarları için duruyor,
+    // o kısım da webe bağlanınca kaldırılacak
     final kullanicilar = await KullaniciDeposu.kullanicilariGetir();
-    final oturumEmail = await KullaniciDeposu.oturumuGetir();
-    final avatarNo = oturumEmail == null
+    final oturum = await KullaniciDeposu.oturumBilgisiniGetir();
+    final avatarNo = oturum == null
         ? null
-        : await KullaniciDeposu.avatariGetir(oturumEmail);
+        : await KullaniciDeposu.avatariGetir(oturum.email);
     if (!mounted) return;
 
     setState(() {
       _registeredUsers = kullanicilar;
       _avatarNo = avatarNo;
-      final kullanici = oturumEmail == null ? null : kullanicilar[oturumEmail];
-      if (kullanici != null) {
-        _userEmail = oturumEmail!;
-        _userName = kullanici['name'] ?? '';
+      if (oturum != null) {
+        _userEmail = oturum.email;
+        _userName = oturum.kullaniciAdi;
         _isLoggedIn = true;
       } else {
-        // Oturum yok (ör. hesap silindi)
         _userEmail = '';
         _userName = '';
         _isLoggedIn = false;
@@ -272,7 +275,10 @@ class _ProfilePageState extends State<ProfilePage> {
               _buildTextField(_nameController, 'Username'),
               const SizedBox(height: 16),
             ],
-            _buildTextField(_emailController, 'Email'),
+            _buildTextField(
+              _emailController,
+              _isRegistering ? 'Email' : 'Email or username',
+            ),
             const SizedBox(height: 16),
             _buildTextField(_passwordController, 'Password', gizli: true),
             const SizedBox(height: 20),
@@ -285,7 +291,7 @@ class _ProfilePageState extends State<ProfilePage> {
                   borderRadius: BorderRadius.circular(8),
                 ),
               ),
-              onPressed: _gonder,
+              onPressed: _gonderiliyor ? null : _gonder,
               child: Text(
                 _isRegistering ? 'Register' : 'Log In',
                 style: const TextStyle(fontSize: 16),
@@ -377,39 +383,49 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   Future<void> _kayitOl(String email, String password, String name) async {
-    if (_registeredUsers.containsKey(email)) {
-      _mesajGoster('This email is already registered. Please log in.');
-      return;
-    }
-    _registeredUsers[email] = {'name': name, 'password': password};
-    await KullaniciDeposu.kullanicilariKaydet(_registeredUsers);
-    await KullaniciDeposu.oturumuKaydet(email);
-    await _kitaplariYukle(email);
-    if (!mounted) return;
-    setState(() {
-      _userEmail = email;
-      _userName = name;
-      _isLoggedIn = true;
-    });
-    _mesajGoster('Registration successful!');
+    await _webeGonder(
+      () => ApiServisi.kayitOl(name, email, password),
+      'Registration successful!',
+    );
   }
 
-  Future<void> _girisYap(String email, String password) async {
-    final kullanici = _registeredUsers[email];
-    if (kullanici == null) {
-      _mesajGoster('This account is not registered. Please sign up first.');
-    } else if (kullanici['password'] != password) {
-      _mesajGoster('Incorrect password! Please try again.');
-    } else {
-      await KullaniciDeposu.oturumuKaydet(email);
-      await _kitaplariYukle(email);
+  Future<void> _girisYap(String girisAdi, String password) async {
+    await _webeGonder(
+      () => ApiServisi.girisYap(girisAdi, password),
+      'Logged in successfully!',
+    );
+  }
+
+  // Giriş / kayıt isteğini webe gönderir; başarılıysa oturumu açar
+  Future<void> _webeGonder(
+    Future<OturumModel> Function() istek,
+    String basariMesaji,
+  ) async {
+    setState(() => _gonderiliyor = true);
+    try {
+      final oturum = await istek();
+      await KullaniciDeposu.oturumBilgisiniKaydet(oturum);
+      ApiServisi.token = oturum.token;
+      await _kitaplariYukle(oturum.email);
       if (!mounted) return;
       setState(() {
-        _userEmail = email;
-        _userName = kullanici['name']!;
+        _userEmail = oturum.email;
+        _userName = oturum.kullaniciAdi;
         _isLoggedIn = true;
       });
-      _mesajGoster('Logged in successfully!');
+      _mesajGoster(basariMesaji);
+    } on ApiHatasi catch (e) {
+      // Web bir sebep söyledi: yanlış şifre, kayıtlı mail vb.
+      if (mounted) _mesajGoster(e.mesaj);
+    } catch (_) {
+      // Web kapalı ya da adrese ulaşılamıyor
+      if (mounted) {
+        _mesajGoster(
+          'Could not reach the BookNest server. Is the website running?',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _gonderiliyor = false);
     }
   }
 
@@ -504,6 +520,7 @@ class _ProfilePageState extends State<ProfilePage> {
 
   Future<void> _cikisYap() async {
     await KullaniciDeposu.oturumuKapat();
+    ApiServisi.token = null;
     await _kitaplariYukle(null);
     if (!mounted) return;
     setState(() {
@@ -516,7 +533,12 @@ class _ProfilePageState extends State<ProfilePage> {
 
   Future<void> _showChangePasswordDialog(BuildContext context) async {
     final kullanici = _registeredUsers[_userEmail];
-    if (kullanici == null) return;
+    if (kullanici == null) {
+      _mesajGoster(
+        'Coming soon. For now, change your password on the website.',
+      );
+      return;
+    }
 
     final kaydedildi = await showDialog<bool>(
       context: context,
@@ -534,6 +556,13 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   Future<void> _hesapAyarlariniAc() async {
+    // Hesap ayarları henüz webe bağlı değil (yerel listede olmayan hesapta çökmesin)
+    if (!_registeredUsers.containsKey(_userEmail)) {
+      _mesajGoster(
+        'Account settings are coming soon. For now, use the website.',
+      );
+      return;
+    }
     await Navigator.push(
       context,
       MaterialPageRoute(
@@ -549,6 +578,9 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   Future<void> _showForgotPasswordDialog() async {
+    // Şifre sıfırlama henüz webe bağlı değil (alttaki kod en son adımda düzenlenecek)
+    _mesajGoster('Coming soon. For now, reset your password on the website.');
+    return;
     final email = await showDialog<String>(
       context: context,
       builder: (_) => _SifreSifirlamaDialogu(

@@ -2,11 +2,15 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../models/oturum_model.dart';
+
 // Kayıtlı kullanıcıları ve açık oturumu cihaz hafızasında saklar.
 // Uygulama kapanıp açılsa da veriler silinmez.
 class KullaniciDeposu {
   static const _kullanicilarAnahtari = 'kayitli_kullanicilar';
   static const _oturumAnahtari = 'oturum_email';
+  static const _oturumBilgisiAnahtari =
+      'oturum_bilgisi'; // web token'ı ve bilgileri
 
   // Format: 'email' : {'name': 'Kullanıcı Adı', 'password': 'Sifre'}
   static Future<Map<String, Map<String, String>>> kullanicilariGetir() async {
@@ -41,6 +45,34 @@ class KullaniciDeposu {
   static Future<void> oturumuKapat() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_oturumAnahtari);
+    await prefs.remove(_oturumBilgisiAnahtari);
+  }
+
+  // ---------------- WEB OTURUMU ----------------
+
+  // Giriş yapınca webin verdiği bilgileri (token dahil) saklar
+  static Future<void> oturumBilgisiniKaydet(OturumModel oturum) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_oturumBilgisiAnahtari, jsonEncode(oturum.toJson()));
+    // Raflar, favoriler, avatar şimdilik e-postaya göre saklanıyor,
+    // o yüzden e-postayı eski yerine de yazıyoruz
+    await prefs.setString(_oturumAnahtari, oturum.email);
+  }
+
+  // Kayıtlı oturum; yoksa ya da token'ın süresi dolduysa null
+  static Future<OturumModel?> oturumBilgisiniGetir() async {
+    final prefs = await SharedPreferences.getInstance();
+    final json = prefs.getString(_oturumBilgisiAnahtari);
+    if (json == null) return null;
+
+    final oturum = OturumModel.fromJson(
+      jsonDecode(json) as Map<String, dynamic>,
+    );
+    if (oturum.suresiDoldu) {
+      await oturumuKapat();
+      return null;
+    }
+    return oturum;
   }
 
   // Seçilen avatarın numarası (1-8), seçilmediyse null
