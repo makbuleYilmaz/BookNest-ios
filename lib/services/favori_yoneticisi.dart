@@ -1,12 +1,11 @@
-import 'dart:convert';
-
 import 'package:flutter/foundation.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/kitap_model.dart';
+import 'api_servisi.dart';
 
 // Uygulama boyunca tek bir tane olan favori yöneticisi.
-// Her kullanıcının favorileri cihaz hafızasında ayrı saklanır.
+// Favoriler web API'si üzerinden ortak veritabanında (UserBooks.IsFavorite) tutulur:
+// uygulamada favoriye eklenen kitap webde de favori görünür.
 class FavoriYoneticisi extends ChangeNotifier {
   FavoriYoneticisi._();
   static final FavoriYoneticisi instance = FavoriYoneticisi._();
@@ -14,9 +13,15 @@ class FavoriYoneticisi extends ChangeNotifier {
   final Map<String, KitapModel> _favoriler = {};
   String? _email; // giriş yapan kullanıcı (yoksa null)
 
+  // Son başarısız işlemin mesajı (yoksa null)
+  String? sonHata;
+
   bool get girisYapildi => _email != null;
 
-  String _anahtar(KitapModel k) => '${k.baslik}|${k.yazar}';
+  // Favoriler webden geldiği için kitaplar numarasıyla (id) eşleştirilir.
+  // Numarası olmayan eski örnek kitaplar başlık + yazarla eşleşir.
+  String _anahtar(KitapModel k) =>
+      k.id != null ? 'id:${k.id}' : '${k.baslik}|${k.yazar}';
 
   bool favoriMi(KitapModel k) => _favoriler.containsKey(_anahtar(k));
 
@@ -25,41 +30,88 @@ class FavoriYoneticisi extends ChangeNotifier {
 
   int get sayi => _favoriler.length;
 
-  // Giriş yapılınca o kişinin favorilerini yükler, çıkışta (null) boşaltır
+  // Giriş yapılınca o kişinin favorilerini webden yükler, çıkışta (null) boşaltır
   Future<void> kullaniciyaGec(String? email) async {
     _email = email;
     _favoriler.clear();
+    sonHata = null;
+
     if (email != null) {
-      final prefs = await SharedPreferences.getInstance();
-      final json = prefs.getString('favoriler_$email');
-      if (_email != email) return; // bu sırada başka kullanıcıya geçildiyse
-      if (json != null) {
-        for (final kitapJson in jsonDecode(json) as List) {
-          final kitap = KitapModel.fromJson(kitapJson as Map<String, dynamic>);
+      try {
+        final liste = await ApiServisi.favorileriGetir();
+        if (_email != email) return; // bu sırada başka kullanıcıya geçildiyse
+        for (final json in liste) {
+          // Kapak adresi KitapModel.fromApi'deki gibi düzeltilsin
+          final kitap = KitapModel.fromApi({
+            'id': json['bookId'],
+            'title': json['title'],
+            'author': json['author'],
+            'coverImageUrl': json['coverImageUrl'],
+          });
           _favoriler[_anahtar(kitap)] = kitap;
         }
+      } catch (e) {
+        // Web kapalıysa favoriler boş görünür, uygulama çökmez
+        sonHata = 'Favorites could not be loaded. Is the website running?';
+        debugPrint('Favoriler yüklenemedi: $e');
       }
     }
     notifyListeners();
   }
 
+  // Favorideyse çıkarır, değilse ekler
   void degistir(KitapModel k) {
     if (!girisYapildi) return;
+    final id = k.id;
+    if (id == null) {
+      // Veritabanında olmayan (eski örnek) kitap webe kaydedilemez
+      sonHata = 'This book is not in the database.';
+      notifyListeners();
+      return;
+    }
+
     final anahtar = _anahtar(k);
-    if (_favoriler.containsKey(anahtar)) {
+    final eskiKitap = _favoriler[anahtar];
+    final favoriydi = eskiKitap != null;
+
+    // Önce ekranı hemen güncelle...
+    if (favoriydi) {
       _favoriler.remove(anahtar);
     } else {
       _favoriler[anahtar] = k;
     }
     notifyListeners();
-    _kaydet();
+
+    // ...sonra webe gönder; olmazsa eski haline döndür
+    _webeGonder(
+      favoriydi
+          ? () => ApiServisi.favoridenCikar(id)
+          : () => ApiServisi.favoriyeEkle(id),
+      () {
+        if (favoriydi) {
+          _favoriler[anahtar] = eskiKitap;
+        } else {
+          _favoriler.remove(anahtar);
+        }
+      },
+    );
   }
 
-  Future<void> _kaydet() async {
-    final email = _email;
-    if (email == null) return;
-    final prefs = await SharedPreferences.getInstance();
-    final liste = _favoriler.values.map((k) => k.toJson()).toList();
-    await prefs.setString('favoriler_$email', jsonEncode(liste));
+  // Değişikliği webe gönderir; olmazsa ekrandaki değişikliği geri alır
+  Future<void> _webeGonder(
+    Future<void> Function() istek,
+    void Function() geriAl,
+  ) async {
+    try {
+      await istek();
+      sonHata = null;
+    } catch (e) {
+      geriAl();
+      sonHata = e is ApiHatasi
+          ? e.mesaj
+          : 'Could not reach the BookNest server.';
+      debugPrint('Favori işlemi webe gönderilemedi: $e');
+      notifyListeners();
+    }
   }
 }

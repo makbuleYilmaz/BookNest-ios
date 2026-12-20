@@ -55,6 +55,7 @@ class ApiServisi {
     } catch (_) {
       // Cevap JSON değilse aşağıdaki genel mesaj gösterilir
     }
+    if (cevap.statusCode == 401) return 'Please log in again.';
     return 'Something went wrong (code: ${cevap.statusCode})';
   }
 
@@ -110,6 +111,70 @@ class ApiServisi {
 
     if (cevap.statusCode != 200) throw ApiHatasi(_hataMesaji(cevap));
     return OturumModel.fromApi(_json(cevap) as Map<String, dynamic>);
+  }
+
+  // ---------------- RAFLAR (giriş gerekir) ----------------
+
+  // GET /api/shelves -> giriş yapan kişinin raflarındaki tüm kitaplar
+  static Future<List<Map<String, dynamic>>> raflariGetir() async {
+    final cevap = await http
+        .get(_adres('/api/shelves'), headers: _basliklar)
+        .timeout(_zamanAsimi);
+
+    if (cevap.statusCode != 200) throw ApiHatasi(_hataMesaji(cevap));
+    return (_json(cevap) as List<dynamic>).cast<Map<String, dynamic>>();
+  }
+
+  // PUT /api/shelves/5 -> kitabı bir rafa koyar (raftaysa rafını değiştirir)
+  static Future<void> rafaKoy(int kitapId, String rafKodu) async {
+    final cevap = await http
+        .put(
+          _adres('/api/shelves/$kitapId'),
+          headers: _basliklar,
+          body: jsonEncode({'status': rafKodu}),
+        )
+        .timeout(_zamanAsimi);
+
+    if (cevap.statusCode >= 300) throw ApiHatasi(_hataMesaji(cevap));
+  }
+
+  // DELETE /api/shelves/5 -> kitabı raftan çıkarır
+  static Future<void> raftanCikar(int kitapId) async {
+    final cevap = await http
+        .delete(_adres('/api/shelves/$kitapId'), headers: _basliklar)
+        .timeout(_zamanAsimi);
+
+    if (cevap.statusCode >= 300) throw ApiHatasi(_hataMesaji(cevap));
+  }
+
+  // ---------------- FAVORİLER (giriş gerekir) ----------------
+
+  // GET /api/favorites -> giriş yapan kişinin favori kitapları
+  static Future<List<Map<String, dynamic>>> favorileriGetir() async {
+    final cevap = await http
+        .get(_adres('/api/favorites'), headers: _basliklar)
+        .timeout(_zamanAsimi);
+
+    if (cevap.statusCode != 200) throw ApiHatasi(_hataMesaji(cevap));
+    return (_json(cevap) as List<dynamic>).cast<Map<String, dynamic>>();
+  }
+
+  // POST /api/favorites/5 -> kitabı favorilere ekler
+  static Future<void> favoriyeEkle(int kitapId) async {
+    final cevap = await http
+        .post(_adres('/api/favorites/$kitapId'), headers: _basliklar)
+        .timeout(_zamanAsimi);
+
+    if (cevap.statusCode >= 300) throw ApiHatasi(_hataMesaji(cevap));
+  }
+
+  // DELETE /api/favorites/5 -> kitabı favorilerden çıkarır
+  static Future<void> favoridenCikar(int kitapId) async {
+    final cevap = await http
+        .delete(_adres('/api/favorites/$kitapId'), headers: _basliklar)
+        .timeout(_zamanAsimi);
+
+    if (cevap.statusCode >= 300) throw ApiHatasi(_hataMesaji(cevap));
   }
 }
 

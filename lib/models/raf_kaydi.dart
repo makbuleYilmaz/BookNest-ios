@@ -25,6 +25,19 @@ class RafKaydi {
     'bitisTarihi': bitisTarihi?.toIso8601String(),
   };
 
+  // Web API'sinden (GET /api/shelves) gelen kayıttan
+  factory RafKaydi.fromApi(Map<String, dynamic> json) => RafKaydi(
+    // Kapak adresi KitapModel.fromApi'deki gibi uygulamanın açabileceği hale gelsin
+    kitap: KitapModel.fromApi({
+      'id': json['bookId'],
+      'title': json['title'],
+      'author': json['author'],
+      'coverImageUrl': json['coverImageUrl'],
+    }),
+    raf: rafTuruApiKodundan(json['status'] as String? ?? ''),
+    bitisTarihi: DateTime.tryParse(json['readDate'] as String? ?? ''),
+  );
+
   factory RafKaydi.fromJson(Map<String, dynamic> json) => RafKaydi(
     kitap: KitapModel.fromJson(json['kitap'] as Map<String, dynamic>),
     raf: RafTuru.values.byName(json['raf'] as String),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
-enum RafTuru { okumakIstiyorum, suAnOkuyorum, okudum }
+// Okuma rafları. Webdeki rafların aynısı (Models/Raflar.cs).
+enum RafTuru { okumakIstiyorum, suAnOkuyorum, okudum, yarimBiraktim }
 
 extension RafTuruEtiket on RafTuru {
   String get etiket {
@@ -11,6 +12,8 @@ extension RafTuruEtiket on RafTuru {
         return 'Currently Reading';
       case RafTuru.okudum:
         return 'Read';
+      case RafTuru.yarimBiraktim:
+        return 'Did Not Finish';
     }
   }
 
@@ -22,6 +25,8 @@ extension RafTuruEtiket on RafTuru {
         return 'Reading';
       case RafTuru.okudum:
         return 'Read';
+      case RafTuru.yarimBiraktim:
+        return 'Did Not Finish';
     }
   }
 
@@ -33,6 +38,28 @@ extension RafTuruEtiket on RafTuru {
         return Icons.auto_stories_outlined;
       case RafTuru.okudum:
         return Icons.check_circle_outline;
+      case RafTuru.yarimBiraktim:
+        return Icons.do_not_disturb_on_outlined;
+    }
+  }
+
+  // Veritabanında (UserBooks.Status) bu raf için yazılan kod
+  String get apiKodu {
+    switch (this) {
+      case RafTuru.okumakIstiyorum:
+        return 'WantToRead';
+      case RafTuru.suAnOkuyorum:
+        return 'CurrentlyReading';
+      case RafTuru.okudum:
+        return 'Read';
+      case RafTuru.yarimBiraktim:
+        return 'DidNotFinish';
     }
   }
 }
+
+// Webden gelen raf kodunu ('Read' gibi) uygulamadaki rafa çevirir
+RafTuru rafTuruApiKodundan(String kod) => RafTuru.values.firstWhere(
+  (t) => t.apiKodu == kod,
+  orElse: () => RafTuru.okumakIstiyorum,
+);
