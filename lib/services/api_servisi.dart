@@ -31,6 +31,17 @@ class ApiServisi {
   // kitap ekleme/düzenleme/silme yetkisini zaten web kontrol eder.)
   static final ValueNotifier<bool> adminMi = ValueNotifier(false);
 
+  // Admin Panel'e şifreyle girilince alınan admin anahtarı.
+  // Kişi kendi hesabında kalır; sadece kitap ekleme/düzenleme/silme
+  // istekleri bu anahtarla gönderilir. Uygulama kapanınca silinir.
+  static String? adminToken;
+
+  static Map<String, String> get _adminBasliklar => {
+    'Content-Type': 'application/json; charset=utf-8',
+    if ((adminToken ?? token) != null)
+      'Authorization': 'Bearer ${adminToken ?? token}',
+  };
+
   static Uri _adres(String yol) => Uri.parse('$tabanAdres$yol');
 
   static Map<String, String> get _basliklar => {
@@ -93,7 +104,7 @@ class ApiServisi {
   // POST /api/books -> yeni kitap ekler, eklenen kitabı döndürür
   static Future<KitapModel> kitapEkle(Map<String, dynamic> bilgi) async {
     final cevap = await http
-        .post(_adres('/api/books'), headers: _basliklar, body: jsonEncode(bilgi))
+        .post(_adres('/api/books'), headers: _adminBasliklar, body: jsonEncode(bilgi))
         .timeout(_zamanAsimi);
 
     if (cevap.statusCode >= 300) throw ApiHatasi(_hataMesaji(cevap));
@@ -109,7 +120,7 @@ class ApiServisi {
     final cevap = await http
         .put(
           _adres('/api/books/$id'),
-          headers: _basliklar,
+          headers: _adminBasliklar,
           body: jsonEncode(bilgi),
         )
         .timeout(_zamanAsimi);
@@ -122,12 +133,32 @@ class ApiServisi {
   // (herkesin raf, favori, puan ve yorum kayıtları da silinir)
   static Future<void> kitapSil(int id) async {
     final cevap = await http
-        .delete(_adres('/api/books/$id'), headers: _basliklar)
+        .delete(_adres('/api/books/$id'), headers: _adminBasliklar)
         .timeout(_zamanAsimi);
 
     if (cevap.statusCode >= 300 && cevap.statusCode != 404) {
       throw ApiHatasi(_hataMesaji(cevap));
     }
+  }
+
+  // Admin Panel şifresini webdeki "admin" hesabıyla dener.
+  // Doğruysa admin anahtarını saklar ve true döndürür; yanlışsa false.
+  static Future<bool> adminSifresiniDogrula(String sifre) async {
+    final cevap = await http
+        .post(
+          _adres('/api/auth/login'),
+          headers: {'Content-Type': 'application/json; charset=utf-8'},
+          body: jsonEncode({'login': 'admin', 'password': sifre}),
+        )
+        .timeout(_zamanAsimi);
+
+    if (cevap.statusCode == 401) return false;
+    if (cevap.statusCode != 200) throw ApiHatasi(_hataMesaji(cevap));
+
+    final oturum = OturumModel.fromApi(_json(cevap) as Map<String, dynamic>);
+    if (!oturum.adminMi) return false;
+    adminToken = oturum.token;
+    return true;
   }
 
   // ---------------- GİRİŞ / KAYIT ----------------

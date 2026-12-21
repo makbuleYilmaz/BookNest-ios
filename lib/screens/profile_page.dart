@@ -523,6 +523,7 @@ class _ProfilePageState extends State<ProfilePage> {
     await KullaniciDeposu.oturumuKapat();
     ApiServisi.token = null;
     ApiServisi.adminMi.value = false;
+    ApiServisi.adminToken = null;
     await _kitaplariYukle(null);
     if (!mounted) return;
     setState(() {
