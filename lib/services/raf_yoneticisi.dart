@@ -17,8 +17,8 @@ class _WebPuani {
 }
 
 // Uygulama boyunca tek bir tane olan raf yöneticisi.
-// Raflar ve puanlar web API'si üzerinden ortak veritabanında tutulur
-// (UserBooks ve Reviews tabloları): uygulamada yapılan değişiklik webde,
+// Raflar, puanlar ve okuma hedefi web API'si üzerinden ortak veritabanında
+// tutulur (UserBooks, Reviews, ReadingGoals): uygulamada yapılan değişiklik webde,
 // webde yapılan uygulamada görünür.
 // Okuma ilerlemesi telefonda kalır (webde karşılığı yok).
 class RafYoneticisi extends ChangeNotifier {
@@ -49,8 +49,24 @@ class RafYoneticisi extends ChangeNotifier {
     if (email != null) {
       final prefs = await SharedPreferences.getInstance();
       if (_email != email) return; // bu sırada başka kullanıcıya geçildiyse
-      _hedef = int.tryParse(prefs.getString('hedef_$email') ?? '') ?? 0;
       final ekstralar = _ekstralariOku(prefs, email);
+
+      // Okuma hedefi webden gelir. Webde bu yıl için hedef yoksa,
+      // eskiden telefonda kaydedilen hedef bir kereliğine webe gönderilir.
+      try {
+        final webHedef = await ApiServisi.okumaHedefiGetir();
+        if (_email != email) return;
+        final eskiHedef = int.tryParse(prefs.getString('hedef_$email') ?? '');
+        if (webHedef == null && eskiHedef != null && eskiHedef >= 1) {
+          await ApiServisi.okumaHedefiKaydet(eskiHedef);
+          _hedef = eskiHedef;
+        } else {
+          _hedef = webHedef ?? 0;
+        }
+        await prefs.remove('hedef_$email');
+      } catch (e) {
+        debugPrint('Okuma hedefi yüklenemedi: $e');
+      }
 
       // Puanlar ayrı yüklenir: olmazsa raflar yine de görünsün
       try {
@@ -111,14 +127,22 @@ class RafYoneticisi extends ChangeNotifier {
         .toList();
   }
 
-  // Yıllık hedefi belirler ve kaydeder (okuma hedefi adımında webe taşınacak)
-  Future<void> hedefBelirle(int sayi) async {
-    final email = _email;
-    if (email == null) return;
+  // Bu yılın okuma hedefini webe kaydeder (webdeki Challenge sayfasıyla aynı).
+  // Olmazsa eski hedefe döner ve gösterilecek mesajı döndürür, olursa null.
+  Future<String?> hedefBelirle(int sayi) async {
+    if (!girisYapildi) return null;
+    final eski = _hedef;
     _hedef = sayi;
     notifyListeners();
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('hedef_$email', '$sayi');
+    try {
+      await ApiServisi.okumaHedefiKaydet(sayi);
+      return null;
+    } catch (e) {
+      debugPrint('Okuma hedefi kaydedilemedi: $e');
+      _hedef = eski;
+      notifyListeners();
+      return e is ApiHatasi ? e.mesaj : 'Could not reach the BookNest server.';
+    }
   }
 
   // ---------------- RAF İŞLEMLERİ ----------------

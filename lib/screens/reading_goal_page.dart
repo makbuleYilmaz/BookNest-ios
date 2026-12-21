@@ -163,7 +163,11 @@ class ReadingGoalPage extends StatelessWidget {
       context: context,
       builder: (_) => _HedefDialogu(mevcut: mevcut),
     );
-    if (sayi != null) await RafYoneticisi.instance.hedefBelirle(sayi);
+    if (sayi == null) return;
+    final hata = await RafYoneticisi.instance.hedefBelirle(sayi);
+    if (hata != null && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(hata)));
+    }
   }
 }
 

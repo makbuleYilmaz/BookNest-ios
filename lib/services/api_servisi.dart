@@ -177,6 +177,31 @@ class ApiServisi {
     if (cevap.statusCode >= 300) throw ApiHatasi(_hataMesaji(cevap));
   }
 
+  // ---------------- OKUMA HEDEFİ (giriş gerekir) ----------------
+
+  // GET /api/reading-goal -> bu yılın hedefi (konmamışsa null)
+  static Future<int?> okumaHedefiGetir() async {
+    final cevap = await http
+        .get(_adres('/api/reading-goal'), headers: _basliklar)
+        .timeout(_zamanAsimi);
+
+    if (cevap.statusCode != 200) throw ApiHatasi(_hataMesaji(cevap));
+    return (_json(cevap) as Map<String, dynamic>)['target'] as int?;
+  }
+
+  // PUT /api/reading-goal -> bu yılın hedefini koyar ya da değiştirir (1-1000)
+  static Future<void> okumaHedefiKaydet(int hedef) async {
+    final cevap = await http
+        .put(
+          _adres('/api/reading-goal'),
+          headers: _basliklar,
+          body: jsonEncode({'target': hedef}),
+        )
+        .timeout(_zamanAsimi);
+
+    if (cevap.statusCode >= 300) throw ApiHatasi(_hataMesaji(cevap));
+  }
+
   // ---------------- PUANLAR (giriş gerekir) ----------------
   // Webde puan, yorumla birlikte Reviews tablosunda tutulur:
   // her kişi bir kitaba bir puan + bir yorum verir.
