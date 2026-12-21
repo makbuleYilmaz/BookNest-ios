@@ -13,7 +13,14 @@ class ApiServisi {
   // Uygulamanın nerede çalıştığına göre adres kendiliğinden seçilir:
   // - Android emülatörü bilgisayarı 10.0.2.2 olarak görür
   // - Chrome, Windows ve iOS simülatörü localhost kullanır
+  // - Gerçek telefonda bilgisayarın IP adresi verilir:
+  //   flutter run --dart-define=API_ADRES=http://192.168.1.35:5084
+  static const String _verilenAdres = String.fromEnvironment('API_ADRES');
+
   static String get tabanAdres {
+    if (_verilenAdres.isNotEmpty) {
+      return _verilenAdres;
+    }
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
       return 'http://10.0.2.2:5084';
     }
