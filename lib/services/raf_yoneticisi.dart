@@ -8,16 +8,26 @@ import '../models/raf_kaydi.dart';
 import '../models/raf_turu.dart';
 import 'api_servisi.dart';
 
+// Webdeki bir puan kaydı (Reviews tablosu): numarası, puanı ve yorumu
+class _WebPuani {
+  final int id;
+  final int puan;
+  final String yorum;
+  const _WebPuani(this.id, this.puan, this.yorum);
+}
+
 // Uygulama boyunca tek bir tane olan raf yöneticisi.
-// Raflar web API'si üzerinden ortak veritabanında (UserBooks tablosu) tutulur:
-// uygulamada rafa konan kitap webdeki My Books sayfasında da görünür.
-// Puan ve okuma ilerlemesi şimdilik telefonda kalır
-// (puan, yorumlar adımında webe taşınacak; ilerlemenin webde karşılığı yok).
+// Raflar ve puanlar web API'si üzerinden ortak veritabanında tutulur
+// (UserBooks ve Reviews tabloları): uygulamada yapılan değişiklik webde,
+// webde yapılan uygulamada görünür.
+// Okuma ilerlemesi telefonda kalır (webde karşılığı yok).
 class RafYoneticisi extends ChangeNotifier {
   RafYoneticisi._();
   static final RafYoneticisi instance = RafYoneticisi._();
 
   final Map<String, RafKaydi> _kayitlar = {};
+  // Kişinin webdeki puanları, kitap numarasına göre
+  final Map<int, _WebPuani> _webPuanlari = {};
   String? _email; // giriş yapan kullanıcı (yoksa null)
   int _hedef = 0; // yıllık okuma hedefi (0 = belirlenmedi)
 
@@ -32,6 +42,7 @@ class RafYoneticisi extends ChangeNotifier {
   Future<void> kullaniciyaGec(String? email) async {
     _email = email;
     _kayitlar.clear();
+    _webPuanlari.clear();
     _hedef = 0;
     sonHata = null;
 
@@ -41,15 +52,30 @@ class RafYoneticisi extends ChangeNotifier {
       _hedef = int.tryParse(prefs.getString('hedef_$email') ?? '') ?? 0;
       final ekstralar = _ekstralariOku(prefs, email);
 
+      // Puanlar ayrı yüklenir: olmazsa raflar yine de görünsün
+      try {
+        final puanlar = await ApiServisi.puanlarimiGetir();
+        if (_email != email) return;
+        for (final json in puanlar) {
+          _webPuanlari[json['bookId'] as int] = _WebPuani(
+            json['id'] as int,
+            json['rating'] as int,
+            json['comment'] as String? ?? '',
+          );
+        }
+      } catch (e) {
+        debugPrint('Puanlar yüklenemedi: $e');
+      }
+
       try {
         final liste = await ApiServisi.raflariGetir();
         if (_email != email) return;
         for (final json in liste) {
           final kayit = RafKaydi.fromApi(json);
-          // Telefonda tutulan puan ve ilerlemeyi kayda ekle
+          kayit.puan = _webPuanlari[kayit.kitap.id]?.puan ?? 0;
+          // Telefonda tutulan okuma ilerlemesini kayda ekle
           final ekstra = ekstralar['${kayit.kitap.id}'];
           if (ekstra is Map) {
-            kayit.puan = ekstra['puan'] as int? ?? 0;
             kayit.ilerleme = (ekstra['ilerleme'] as num?)?.toDouble() ?? 0;
           }
           if (kayit.raf == RafTuru.okudum) kayit.ilerleme = 1;
@@ -134,6 +160,8 @@ class RafYoneticisi extends ChangeNotifier {
       _kayitlar[anahtar] = RafKaydi(
         kitap: k,
         raf: tur,
+        // Raftan çıkarılıp geri konan kitabın webdeki puanı kaybolmasın
+        puan: _webPuanlari[id]?.puan ?? 0,
         ilerleme: tur == RafTuru.okudum ? 1 : 0,
         bitisTarihi: tur == RafTuru.okudum ? DateTime.now() : null,
       );
@@ -166,12 +194,46 @@ class RafYoneticisi extends ChangeNotifier {
     );
   }
 
-  // Puan şimdilik sadece telefonda (yorumlar adımında webe taşınacak)
-  void puanVer(KitapModel k, int puan) {
+  // Puan verir (1-5) ya da kaldırır (0) ve webe gönderir.
+  // Hemen yapılamıyorsa kullanıcıya gösterilecek mesajı döndürür, yoksa null.
+  String? puanVer(KitapModel k, int puan) {
     final mevcut = kayit(k);
-    if (mevcut == null) return;
+    if (mevcut == null) return null;
+    final id = k.id;
+    if (id == null) return 'This book is not in the database.';
+
+    final web = _webPuanlari[id];
+    final eskiPuan = mevcut.puan;
+
+    if (puan == 0) {
+      if (web == null) {
+        mevcut.puan = 0;
+        _degisti();
+        return null;
+      }
+      // Webde puan yorumla tek kayıt: silmek yorumu, beğenileri ve
+      // yanıtları da siler. Yorum varsa uygulamadan silinmez.
+      if (web.yorum.trim().isNotEmpty) {
+        return 'You wrote a review for this book on the website. '
+            'Remove the rating there.';
+      }
+      mevcut.puan = 0;
+      _degisti();
+      _webeGonder(() async {
+        await ApiServisi.puanSil(web.id);
+        _webPuanlari.remove(id);
+      }, () => mevcut.puan = eskiPuan);
+      return null;
+    }
+
     mevcut.puan = puan;
     _degisti();
+    final yorum = web?.yorum ?? '';
+    _webeGonder(() async {
+      final yorumId = await ApiServisi.puanKaydet(id, puan, yorum);
+      _webPuanlari[id] = _WebPuani(yorumId, puan, yorum);
+    }, () => mevcut.puan = eskiPuan);
+    return null;
   }
 
   void ilerlemeGuncelle(KitapModel k, double deger) {
@@ -212,7 +274,8 @@ class RafYoneticisi extends ChangeNotifier {
     }
   }
 
-  // Puan ve ilerleme telefonda, kitap numarasına göre saklanır
+  // Okuma ilerlemesi telefonda, kitap numarasına göre saklanır
+  // (puan artık webde; eski kayıtlardaki 'puan' alanı okunmaz)
   Map<String, dynamic> _ekstralariOku(SharedPreferences prefs, String email) {
     final json = prefs.getString('raf_ekstra_$email');
     if (json == null) return {};
@@ -224,8 +287,8 @@ class RafYoneticisi extends ChangeNotifier {
     if (email == null) return;
     final veri = <String, dynamic>{
       for (final k in _kayitlar.values)
-        if (k.kitap.id != null && (k.puan > 0 || k.ilerleme > 0))
-          '${k.kitap.id}': {'puan': k.puan, 'ilerleme': k.ilerleme},
+        if (k.kitap.id != null && k.ilerleme > 0)
+          '${k.kitap.id}': {'ilerleme': k.ilerleme},
     };
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('raf_ekstra_$email', jsonEncode(veri));

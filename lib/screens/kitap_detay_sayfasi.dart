@@ -130,7 +130,11 @@ class KitapDetaySayfasi extends StatelessWidget {
         const SnackBar(content: Text('Added to "Read" and rated')),
       );
     }
-    yonetici.puanVer(kitap, puan);
+    final hata = yonetici.puanVer(kitap, puan);
+    if (hata != null) {
+      mesaj.hideCurrentSnackBar();
+      mesaj.showSnackBar(SnackBar(content: Text(hata)));
+    }
   }
 
   // "About this book" kutusu - kitabın kendi açıklamasını gösterir

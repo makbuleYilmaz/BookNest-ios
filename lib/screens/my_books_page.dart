@@ -212,10 +212,15 @@ class _MyBooksPageState extends State<MyBooksPage> {
           GestureDetector(
             onTap: () {
               // Aynı yıldıza tekrar basınca puanı kaldırır
-              RafYoneticisi.instance.puanVer(
+              final hata = RafYoneticisi.instance.puanVer(
                 kayit.kitap,
                 kayit.puan == i ? 0 : i,
               );
+              if (hata != null) {
+                ScaffoldMessenger.of(context)
+                  ..hideCurrentSnackBar()
+                  ..showSnackBar(SnackBar(content: Text(hata)));
+              }
             },
             child: Icon(
               i <= kayit.puan ? Icons.star : Icons.star_border,

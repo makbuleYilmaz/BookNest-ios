@@ -65,6 +65,30 @@ class KitapYoneticisi extends ChangeNotifier {
     try {
       final kitaplar = await ApiServisi.kitaplariGetir();
 
+      // Webden gelen kitaplar, anahtarına (başlık|yazar) göre
+      final webKitaplari = {for (final k in kitaplar) _anahtar(k): k};
+
+      // Elle eklenen listelerde olup veritabanında da bulunan kitaplara
+      // veritabanı numarasını (id) ver: numarasız kitap rafa/favoriye
+      // eklenince webe kaydedilemiyordu. Kapak ve açıklama aynı kalır.
+      for (final liste in _listeler) {
+        for (var i = 0; i < liste.kitaplar.length; i++) {
+          final yerel = liste.kitaplar[i];
+          final web = webKitaplari[_anahtar(yerel)];
+          if (yerel.id != null || web == null) continue;
+          liste.kitaplar[i] = KitapModel(
+            id: web.id,
+            baslik: yerel.baslik,
+            yazar: yerel.yazar,
+            resimYolu: yerel.resimYolu.isNotEmpty
+                ? yerel.resimYolu
+                : web.resimYolu,
+            aciklama: yerel.aciklama.isNotEmpty ? yerel.aciklama : web.aciklama,
+            tur: yerel.tur.isNotEmpty ? yerel.tur : web.tur,
+          );
+        }
+      }
+
       // Elle eklenen listelerde zaten olan kitabı ikinci kez gösterme
       final mevcut = tumKitaplar.map(_anahtar).toSet();
 

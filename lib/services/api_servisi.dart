@@ -176,6 +176,45 @@ class ApiServisi {
 
     if (cevap.statusCode >= 300) throw ApiHatasi(_hataMesaji(cevap));
   }
+
+  // ---------------- PUANLAR (giriş gerekir) ----------------
+  // Webde puan, yorumla birlikte Reviews tablosunda tutulur:
+  // her kişi bir kitaba bir puan + bir yorum verir.
+
+  // GET /api/my-reviews -> giriş yapan kişinin tüm puanları ve yorumları
+  static Future<List<Map<String, dynamic>>> puanlarimiGetir() async {
+    final cevap = await http
+        .get(_adres('/api/my-reviews'), headers: _basliklar)
+        .timeout(_zamanAsimi);
+
+    if (cevap.statusCode != 200) throw ApiHatasi(_hataMesaji(cevap));
+    return (_json(cevap) as List<dynamic>).cast<Map<String, dynamic>>();
+  }
+
+  // POST /api/books/5/reviews -> puanı kaydeder ya da değiştirir.
+  // Web, gönderilmeyen yorumu sildiği için mevcut yorum da geri gönderilir.
+  // Kaydın numarasını (id) döndürür.
+  static Future<int> puanKaydet(int kitapId, int puan, String yorum) async {
+    final cevap = await http
+        .post(
+          _adres('/api/books/$kitapId/reviews'),
+          headers: _basliklar,
+          body: jsonEncode({'rating': puan, 'comment': yorum}),
+        )
+        .timeout(_zamanAsimi);
+
+    if (cevap.statusCode != 200) throw ApiHatasi(_hataMesaji(cevap));
+    return (_json(cevap) as Map<String, dynamic>)['id'] as int;
+  }
+
+  // DELETE /api/reviews/12 -> puan kaydını (yorumuyla birlikte) siler
+  static Future<void> puanSil(int yorumId) async {
+    final cevap = await http
+        .delete(_adres('/api/reviews/$yorumId'), headers: _basliklar)
+        .timeout(_zamanAsimi);
+
+    if (cevap.statusCode >= 300) throw ApiHatasi(_hataMesaji(cevap));
+  }
 }
 
 // Webin "bu işlem olmadı" dediği durumlar (yanlış şifre, kayıtlı mail...).
