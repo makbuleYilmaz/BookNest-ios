@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../core/sabitler.dart';
 import '../models/kitap_model.dart';
+import '../services/api_servisi.dart';
 import '../services/favori_yoneticisi.dart';
 import '../services/kitap_yoneticisi.dart';
 import '../services/raf_yoneticisi.dart';
@@ -63,6 +64,12 @@ class AdminPaneliSayfasi extends StatelessWidget {
                   fontWeight: FontWeight.bold,
                   color: Colors.black87,
                 ),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'Books are saved to the database and also appear on the '
+                'website. Lists are only kept until the app is closed.',
+                style: TextStyle(fontSize: 12, color: Colors.grey),
               ),
               const SizedBox(height: 8),
               if (listeler.isEmpty)
@@ -187,8 +194,10 @@ class AdminPaneliSayfasi extends StatelessWidget {
                 context,
                 baslik: 'Delete list?',
                 mesaj:
-                    '"${liste.baslik}" and all of its books will be removed.',
-                onayla: () => KitapYoneticisi.instance.listeSil(listeIndex),
+                    '"${liste.baslik}" will be removed from the app. '
+                    'Its books stay in the database.',
+                onayla: () async =>
+                    KitapYoneticisi.instance.listeSil(listeIndex),
               );
             }
           },
@@ -250,11 +259,34 @@ class AdminPaneliSayfasi extends StatelessWidget {
             onPressed: () => _onayDialogu(
               context,
               baslik: 'Delete book?',
-              mesaj: '"${kitap.baslik}" will be removed from this list.',
-              onayla: () => KitapYoneticisi.instance.kitapSil(
-                listeIndex,
-                kitapIndex,
-              ),
+              mesaj: kitap.id == null
+                  ? '"${kitap.baslik}" will be removed from this list.'
+                  : '"${kitap.baslik}" will be deleted from the database '
+                        'for everyone, on the website too. All shelves, '
+                        'favorites, ratings and reviews of this book will be '
+                        'deleted as well.',
+              onayla: () async {
+                final mesaj = ScaffoldMessenger.of(context);
+                try {
+                  await KitapYoneticisi.instance.kitapSil(
+                    listeIndex,
+                    kitapIndex,
+                  );
+                  mesaj.showSnackBar(
+                    const SnackBar(content: Text('Book deleted')),
+                  );
+                } catch (e) {
+                  mesaj.showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        e is ApiHatasi
+                            ? e.mesaj
+                            : 'Could not reach the BookNest server.',
+                      ),
+                    ),
+                  );
+                }
+              },
             ),
           ),
         ],
@@ -290,7 +322,7 @@ class AdminPaneliSayfasi extends StatelessWidget {
     BuildContext context, {
     required String baslik,
     required String mesaj,
-    required VoidCallback onayla,
+    required Future<void> Function() onayla,
   }) async {
     final onay = await showDialog<bool>(
       context: context,
@@ -309,7 +341,7 @@ class AdminPaneliSayfasi extends StatelessWidget {
         ],
       ),
     );
-    if (onay == true) onayla();
+    if (onay == true) await onayla();
   }
 
   Future<void> _listeAdiDialogu(BuildContext context, {int? listeIndex}) async {

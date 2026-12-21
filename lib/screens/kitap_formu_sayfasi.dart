@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 
 import '../core/sabitler.dart';
 import '../models/kitap_model.dart';
+import '../services/api_servisi.dart';
 import '../services/kitap_yoneticisi.dart';
 import '../widgets/kapak_resmi.dart';
 
 // Admin panelinden kitap ekleme / düzenleme formu.
 // kitapIndex verilirse düzenleme modunda açılır.
+// Kitap veritabanına (web API'si) kaydedilir, webde de görünür.
 class KitapFormuSayfasi extends StatefulWidget {
   final int? listeIndex;
   final int? kitapIndex;
@@ -28,6 +30,8 @@ class _KitapFormuSayfasiState extends State<KitapFormuSayfasi> {
   late final TextEditingController _aciklama;
   late int _seciliListe;
   String _seciliTur = ''; // boş = türü yok
+  late final String _ilkKapak; // düzenlemede kitabın mevcut kapağı
+  bool _kaydediliyor = false;
 
   @override
   void initState() {
@@ -39,7 +43,8 @@ class _KitapFormuSayfasiState extends State<KitapFormuSayfasi> {
     }
     _baslik = TextEditingController(text: mevcut?.baslik ?? '');
     _yazar = TextEditingController(text: mevcut?.yazar ?? '');
-    _kapak = TextEditingController(text: mevcut?.resimYolu ?? '');
+    _ilkKapak = mevcut?.resimYolu ?? '';
+    _kapak = TextEditingController(text: _ilkKapak);
     _aciklama = TextEditingController(text: mevcut?.aciklama ?? '');
     _seciliListe = widget.listeIndex ?? 0;
     _seciliTur = mevcut?.tur ?? '';
@@ -57,8 +62,10 @@ class _KitapFormuSayfasiState extends State<KitapFormuSayfasi> {
     super.dispose();
   }
 
-  void _kaydet() {
-    if (!_formKey.currentState!.validate()) return;
+  // Kitap veritabanına (web API'si) kaydedilir; olmazsa form açık kalır
+  Future<void> _kaydet() async {
+    if (_kaydediliyor || !_formKey.currentState!.validate()) return;
+    setState(() => _kaydediliyor = true);
 
     final kitap = KitapModel(
       baslik: _baslik.text.trim(),
@@ -68,24 +75,54 @@ class _KitapFormuSayfasiState extends State<KitapFormuSayfasi> {
       tur: _seciliTur,
     );
 
+    final mesaj = ScaffoldMessenger.of(context);
     final yonetici = KitapYoneticisi.instance;
-    if (widget.duzenlemeModu) {
-      yonetici.kitapGuncelle(
-        eskiListeIndex: widget.listeIndex!,
-        kitapIndex: widget.kitapIndex!,
-        yeniListeIndex: _seciliListe,
-        yeniKitap: kitap,
+    try {
+      if (widget.duzenlemeModu) {
+        await yonetici.kitapGuncelle(
+          eskiListeIndex: widget.listeIndex!,
+          kitapIndex: widget.kitapIndex!,
+          yeniListeIndex: _seciliListe,
+          yeniHali: kitap,
+        );
+      } else {
+        await yonetici.kitapEkle(_seciliListe, {
+          'title': kitap.baslik,
+          'author': kitap.yazar,
+          'description': kitap.aciklama,
+          'coverImageUrl': kitap.resimYolu,
+          // Tür seçilmediyse webdeki "Other" kategorisine girsin
+          'category': kitap.tur.isEmpty ? 'Other' : kitap.tur,
+        });
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _kaydediliyor = false);
+      mesaj.showSnackBar(
+        SnackBar(
+          content: Text(
+            e is ApiHatasi ? e.mesaj : 'Could not reach the BookNest server.',
+          ),
+        ),
       );
-    } else {
-      yonetici.kitapEkle(_seciliListe, kitap);
+      return;
     }
 
-    ScaffoldMessenger.of(context).showSnackBar(
+    mesaj.showSnackBar(
       SnackBar(
         content: Text(widget.duzenlemeModu ? 'Book updated' : 'Book added'),
       ),
     );
-    Navigator.pop(context);
+    if (mounted) Navigator.pop(context);
+  }
+
+  // Kapak: webde de görünsün diye internet adresi olmalı.
+  // Düzenlemede eski kapak (ör. assets/...) değiştirilmediyse olduğu gibi kalır.
+  String? _kapakKontrol(String? deger) {
+    final kapak = (deger ?? '').trim();
+    if (kapak.isEmpty || kapak == _ilkKapak) return null;
+    if (kapak.startsWith('http://') || kapak.startsWith('https://')) return null;
+    return 'Enter an image URL (https://...)';
   }
 
   @override
@@ -121,8 +158,9 @@ class _KitapFormuSayfasiState extends State<KitapFormuSayfasi> {
             _alan(_yazar, 'Author', zorunlu: true),
             _alan(
               _kapak,
-              'Cover (asset path or image URL)',
-              ipucu: 'assets/images/... or https://...',
+              'Cover image URL',
+              ipucu: 'https://...',
+              kontrol: _kapakKontrol,
             ),
             _alan(_aciklama, 'Description', satir: 5),
             _turSecici(),
@@ -139,11 +177,20 @@ class _KitapFormuSayfasiState extends State<KitapFormuSayfasi> {
                     borderRadius: BorderRadius.circular(8),
                   ),
                 ),
-                onPressed: _kaydet,
-                child: Text(
-                  widget.duzenlemeModu ? 'Save Changes' : 'Add Book',
-                  style: const TextStyle(fontSize: 16),
-                ),
+                onPressed: _kaydediliyor ? null : _kaydet,
+                child: _kaydediliyor
+                    ? const SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : Text(
+                        widget.duzenlemeModu ? 'Save Changes' : 'Add Book',
+                        style: const TextStyle(fontSize: 16),
+                      ),
               ),
             ),
           ],
@@ -158,6 +205,7 @@ class _KitapFormuSayfasiState extends State<KitapFormuSayfasi> {
     bool zorunlu = false,
     String? ipucu,
     int satir = 1,
+    String? Function(String?)? kontrol,
   }) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
@@ -176,7 +224,7 @@ class _KitapFormuSayfasiState extends State<KitapFormuSayfasi> {
             ? (deger) => (deger == null || deger.trim().isEmpty)
                 ? '$etiket is required'
                 : null
-            : null,
+            : kontrol,
       ),
     );
   }

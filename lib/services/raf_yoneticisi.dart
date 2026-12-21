@@ -204,6 +204,14 @@ class RafYoneticisi extends ChangeNotifier {
     });
   }
 
+  // Kitap veritabanından silindiğinde: web kaydı zaten sildiği için
+  // sadece ekrandan kaldırılır, webe istek gönderilmez
+  void kitapSilindi(KitapModel k) {
+    final silinen = _kayitlar.remove(_anahtar(k));
+    if (k.id != null) _webPuanlari.remove(k.id);
+    if (silinen != null) _degisti();
+  }
+
   void cikar(KitapModel k) {
     final anahtar = _anahtar(k);
     final silinen = _kayitlar.remove(anahtar);

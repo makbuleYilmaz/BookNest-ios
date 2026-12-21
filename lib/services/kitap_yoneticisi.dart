@@ -7,9 +7,10 @@ import 'favori_yoneticisi.dart';
 import 'raf_yoneticisi.dart';
 
 // Uygulamadaki tüm kitap listelerini tutan yönetici.
-// Admin paneli kitap ekleyip düzenleyebilsin diye listeler burada
-// değiştirilebilir halde tutuluyor.
-// (Şimdilik sadece bellekte, uygulama kapanınca örnek listelere döner.)
+// Kitaplar veritabanından (web API'si) gelir; admin panelinden eklenen,
+// düzenlenen ve silinen kitaplar da veritabanına kaydedilir.
+// Listeler (ana sayfadaki gruplar) ise sadece bellekte tutulur:
+// uygulama kapanınca örnek listelere ve kategorilere döner.
 class KitapYoneticisi extends ChangeNotifier {
   KitapYoneticisi._()
     : _listeler = anaSayfaListeleri
@@ -72,6 +73,10 @@ class KitapYoneticisi extends ChangeNotifier {
       // veritabanı numarasını (id) ver: numarasız kitap rafa/favoriye
       // eklenince webe kaydedilemiyordu. Kapak ve açıklama aynı kalır.
       for (final liste in _listeler) {
+        // Admin panelinden veritabanından silinmiş örnek kitaplar görünmesin
+        liste.kitaplar.removeWhere(
+          (k) => k.id == null && !webKitaplari.containsKey(_anahtar(k)),
+        );
         for (var i = 0; i < liste.kitaplar.length; i++) {
           final yerel = liste.kitaplar[i];
           final web = webKitaplari[_anahtar(yerel)];
@@ -110,41 +115,121 @@ class KitapYoneticisi extends ChangeNotifier {
     }
   }
 
-  // ---------------- KİTAP İŞLEMLERİ ----------------
+  // ---------------- KİTAP İŞLEMLERİ (admin) ----------------
+  // Kitaplar web API'si üzerinden veritabanına kaydedilir; listeler ise
+  // sadece uygulamada (bellekte) tutulur. Hata olursa ApiHatasi fırlatılır.
 
-  void kitapEkle(int listeIndex, KitapModel kitap) {
+  // Yeni kitabı veritabanına ekler, sonra seçilen listeye koyar
+  Future<void> kitapEkle(int listeIndex, Map<String, dynamic> bilgi) async {
+    final kitap = await ApiServisi.kitapEkle(bilgi);
     _listeler[listeIndex].kitaplar.add(kitap);
     notifyListeners();
   }
 
-  void kitapGuncelle({
+  // Kitabı düzenler. Formda değiştirilmeyen alanlar için webdeki mevcut
+  // değer gönderilir: uygulamadaki kapak (assets/...) ve açıklama webdekinden
+  // farklı olabilir, yayın yılı da formda yok.
+  Future<void> kitapGuncelle({
     required int eskiListeIndex,
     required int kitapIndex,
     required int yeniListeIndex,
-    required KitapModel yeniKitap,
-  }) {
-    final eskiKitap = _listeler[eskiListeIndex].kitaplar[kitapIndex];
-    if (eskiListeIndex == yeniListeIndex) {
-      _listeler[eskiListeIndex].kitaplar[kitapIndex] = yeniKitap;
+    required KitapModel yeniHali,
+  }) async {
+    final eski = _listeler[eskiListeIndex].kitaplar[kitapIndex];
+    final id = eski.id;
+
+    KitapModel sonuc;
+    if (id == null) {
+      // Veritabanında olmayan kitap: sadece uygulamada değişir
+      sonuc = yeniHali;
     } else {
-      _listeler[eskiListeIndex].kitaplar.removeAt(kitapIndex);
-      _listeler[yeniListeIndex].kitaplar.add(yeniKitap);
+      final web = await ApiServisi.kitapBilgisiGetir(id);
+      String sec(String yeni, String eskiDeger, Object? webDeger) =>
+          yeni == eskiDeger ? (webDeger as String? ?? '') : yeni;
+
+      final guncel = await ApiServisi.kitapGuncelle(id, {
+        'title': sec(yeniHali.baslik, eski.baslik, web['title']),
+        'author': sec(yeniHali.yazar, eski.yazar, web['author']),
+        'description': sec(yeniHali.aciklama, eski.aciklama, web['description']),
+        'coverImageUrl': sec(
+          yeniHali.resimYolu,
+          eski.resimYolu,
+          web['coverImageUrl'],
+        ),
+        'category': _kategori(sec(yeniHali.tur, eski.tur, web['category'])),
+        'publishYear': web['publishYear'],
+      });
+
+      // Değişmeyen kapak/açıklama/tür uygulamadaki haliyle kalsın
+      sonuc = KitapModel(
+        id: id,
+        baslik: guncel.baslik,
+        yazar: guncel.yazar,
+        resimYolu: yeniHali.resimYolu == eski.resimYolu
+            ? eski.resimYolu
+            : guncel.resimYolu,
+        aciklama: yeniHali.aciklama == eski.aciklama
+            ? eski.aciklama
+            : guncel.aciklama,
+        tur: yeniHali.tur == eski.tur ? eski.tur : guncel.tur,
+      );
     }
-    // Başlık veya yazar değiştiyse eski kayıt raflarda/favorilerde kalmasın
-    if (_anahtar(eskiKitap) != _anahtar(yeniKitap)) {
-      _baglantilariTemizle(eskiKitap);
+
+    // Beklerken liste değişmiş olabilir: kitabı yeniden bul
+    final eskiListe = _listeler[eskiListeIndex].kitaplar;
+    final sira = eskiListe.indexOf(eski);
+    if (sira == -1) return;
+
+    if (eskiListeIndex == yeniListeIndex) {
+      eskiListe[sira] = sonuc;
+    } else {
+      eskiListe.removeAt(sira);
+      _listeler[yeniListeIndex].kitaplar.add(sonuc);
+    }
+
+    if (id != null) {
+      // Aynı kitap başka listelerde de varsa onlar da güncellensin
+      for (final liste in _listeler) {
+        for (var i = 0; i < liste.kitaplar.length; i++) {
+          if (liste.kitaplar[i].id == id) liste.kitaplar[i] = sonuc;
+        }
+      }
+    } else if (_anahtar(eski) != _anahtar(sonuc)) {
+      // Numarasız kitabın adı değiştiyse eski kayıt raflarda kalmasın
+      _baglantilariTemizle(eski);
     }
     notifyListeners();
   }
 
-  void kitapSil(int listeIndex, int kitapIndex) {
-    final kitap = _listeler[listeIndex].kitaplar.removeAt(kitapIndex);
-    _baglantilariTemizle(kitap);
+  // Tür seçilmediyse webdeki "Other" kategorisine girsin
+  static String _kategori(String tur) => tur.isEmpty ? 'Other' : tur;
+
+  // Kitabı veritabanından siler (herkes için; raf, favori, puan ve yorumları
+  // da silinir) ve tüm listelerden kaldırır. Numarasız kitap sadece listeden çıkar.
+  Future<void> kitapSil(int listeIndex, int kitapIndex) async {
+    final kitap = _listeler[listeIndex].kitaplar[kitapIndex];
+    final id = kitap.id;
+
+    if (id == null) {
+      _listeler[listeIndex].kitaplar.remove(kitap);
+      _baglantilariTemizle(kitap);
+    } else {
+      await ApiServisi.kitapSil(id);
+      for (final liste in _listeler) {
+        liste.kitaplar.removeWhere((k) => k.id == id);
+      }
+      // Web bu kayıtları zaten sildi: sadece ekrandan kaldır
+      RafYoneticisi.instance.kitapSilindi(kitap);
+      FavoriYoneticisi.instance.kitapSilindi(kitap);
+    }
     notifyListeners();
   }
 
-  // Kitap artık hiçbir listede yoksa raflardan ve favorilerden de çıkar
+  // Numarasız (veritabanında olmayan) kitap artık hiçbir listede yoksa
+  // raflardan ve favorilerden de çıkar. Veritabanındaki kitaplara dokunmaz:
+  // onların raf kayıtları webde, kitap listeden çıksa da geçerli.
   void _baglantilariTemizle(KitapModel kitap) {
+    if (kitap.id != null) return;
     final halaVar = _listeler.any(
       (l) => l.kitaplar.any((k) => _anahtar(k) == _anahtar(kitap)),
     );

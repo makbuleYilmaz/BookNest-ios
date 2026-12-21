@@ -17,6 +17,7 @@ Future<void> main() async {
     await KullaniciDeposu.oturumuKapat();
   }
   ApiServisi.token = oturum?.token;
+  ApiServisi.adminMi.value = oturum?.adminMi ?? false;
 
   // Giriş yapan kişinin kitaplarını uygulama açılmadan yükle
   final email = oturum?.email;

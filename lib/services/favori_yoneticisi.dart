@@ -59,6 +59,12 @@ class FavoriYoneticisi extends ChangeNotifier {
     notifyListeners();
   }
 
+  // Kitap veritabanından silindiğinde: web kaydı zaten sildiği için
+  // sadece ekrandan kaldırılır, webe istek gönderilmez
+  void kitapSilindi(KitapModel k) {
+    if (_favoriler.remove(_anahtar(k)) != null) notifyListeners();
+  }
+
   // Favorideyse çıkarır, değilse ekler
   void degistir(KitapModel k) {
     if (!girisYapildi) return;

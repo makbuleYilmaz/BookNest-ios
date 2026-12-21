@@ -27,6 +27,10 @@ class ApiServisi {
   // Kişiye özel isteklere "Authorization: Bearer <token>" olarak eklenir.
   static String? token;
 
+  // Giriş yapan kişi webde admin mi? (Admin Panel sadece o zaman görünür;
+  // kitap ekleme/düzenleme/silme yetkisini zaten web kontrol eder.)
+  static final ValueNotifier<bool> adminMi = ValueNotifier(false);
+
   static Uri _adres(String yol) => Uri.parse('$tabanAdres$yol');
 
   static Map<String, String> get _basliklar => {
@@ -56,6 +60,7 @@ class ApiServisi {
       // Cevap JSON değilse aşağıdaki genel mesaj gösterilir
     }
     if (cevap.statusCode == 401) return 'Please log in again.';
+    if (cevap.statusCode == 403) return 'Only admins can do this.';
     return 'Something went wrong (code: ${cevap.statusCode})';
   }
 
@@ -73,6 +78,56 @@ class ApiServisi {
     return liste
         .map((e) => KitapModel.fromApi(e as Map<String, dynamic>))
         .toList();
+  }
+
+  // ---------------- KİTAP YÖNETİMİ (sadece admin) ----------------
+
+  // GET /api/books/5 -> kitabın webdeki ham bilgileri
+  // (düzenlemede değiştirilmeyen alanları aynen geri göndermek için)
+  static Future<Map<String, dynamic>> kitapBilgisiGetir(int id) async {
+    final cevap = await http.get(_adres('/api/books/$id')).timeout(_zamanAsimi);
+    if (cevap.statusCode != 200) throw ApiHatasi(_hataMesaji(cevap));
+    return _json(cevap) as Map<String, dynamic>;
+  }
+
+  // POST /api/books -> yeni kitap ekler, eklenen kitabı döndürür
+  static Future<KitapModel> kitapEkle(Map<String, dynamic> bilgi) async {
+    final cevap = await http
+        .post(_adres('/api/books'), headers: _basliklar, body: jsonEncode(bilgi))
+        .timeout(_zamanAsimi);
+
+    if (cevap.statusCode >= 300) throw ApiHatasi(_hataMesaji(cevap));
+    return KitapModel.fromApi(_json(cevap) as Map<String, dynamic>);
+  }
+
+  // PUT /api/books/5 -> kitabı düzenler, güncel halini döndürür.
+  // Web, gönderilmeyen alanları boşaltır: bilgi tüm alanları içermeli.
+  static Future<KitapModel> kitapGuncelle(
+    int id,
+    Map<String, dynamic> bilgi,
+  ) async {
+    final cevap = await http
+        .put(
+          _adres('/api/books/$id'),
+          headers: _basliklar,
+          body: jsonEncode(bilgi),
+        )
+        .timeout(_zamanAsimi);
+
+    if (cevap.statusCode >= 300) throw ApiHatasi(_hataMesaji(cevap));
+    return KitapModel.fromApi(_json(cevap) as Map<String, dynamic>);
+  }
+
+  // DELETE /api/books/5 -> kitabı veritabanından siler
+  // (herkesin raf, favori, puan ve yorum kayıtları da silinir)
+  static Future<void> kitapSil(int id) async {
+    final cevap = await http
+        .delete(_adres('/api/books/$id'), headers: _basliklar)
+        .timeout(_zamanAsimi);
+
+    if (cevap.statusCode >= 300 && cevap.statusCode != 404) {
+      throw ApiHatasi(_hataMesaji(cevap));
+    }
   }
 
   // ---------------- GİRİŞ / KAYIT ----------------

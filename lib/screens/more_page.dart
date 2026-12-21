@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/sabitler.dart';
+import '../services/api_servisi.dart';
 import '../services/favori_yoneticisi.dart';
 import '../services/raf_yoneticisi.dart';
 import 'admin_paneli_sayfasi.dart';
@@ -8,10 +9,6 @@ import 'favoriler_sayfasi.dart';
 import 'my_ratings_page.dart';
 import 'reading_goal_page.dart';
 import 'reading_stats_page.dart';
-
-// Demo için sabit admin şifresi.
-// (Gerçek uygulamada bu kontrol sunucuda, kullanıcı rolüyle yapılmalı.)
-const String _adminSifresi = 'admin123';
 
 class MorePage extends StatelessWidget {
   const MorePage({super.key});
@@ -93,24 +90,38 @@ class MorePage extends StatelessWidget {
             },
           ),
         ),
-        const SizedBox(height: 12),
         // ---- ADMIN PANEL ----
-        Card(
-          elevation: 0,
-          color: Colors.white,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: ListTile(
-            leading: const Icon(
-              Icons.admin_panel_settings_outlined,
-              color: kAnaRenk,
-            ),
-            title: const Text('Admin Panel'),
-            subtitle: const Text('Manage books and lists'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => _adminGirisi(context),
-          ),
+        // Sadece webde admin olan hesapla giriş yapılınca görünür
+        ValueListenableBuilder<bool>(
+          valueListenable: ApiServisi.adminMi,
+          builder: (context, adminMi, _) {
+            if (!adminMi) return const SizedBox.shrink();
+            return Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Card(
+                elevation: 0,
+                color: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: ListTile(
+                  leading: const Icon(
+                    Icons.admin_panel_settings_outlined,
+                    color: kAnaRenk,
+                  ),
+                  title: const Text('Admin Panel'),
+                  subtitle: const Text('Manage books and lists'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const AdminPaneliSayfasi(),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
         ),
       ],
     );
@@ -131,72 +142,6 @@ class MorePage extends StatelessWidget {
       onTap: () {
         Navigator.push(context, MaterialPageRoute(builder: (_) => sayfa));
       },
-    );
-  }
-
-  Future<void> _adminGirisi(BuildContext context) async {
-    final sonuc = await showDialog<bool>(
-      context: context,
-      builder: (_) => const _AdminGirisDialog(),
-    );
-    if (!context.mounted || sonuc == null) return; // iptal edildi
-
-    if (sonuc) {
-      Navigator.push(
-        context,
-        MaterialPageRoute(builder: (_) => const AdminPaneliSayfasi()),
-      );
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Wrong admin password')),
-      );
-    }
-  }
-}
-
-// Admin şifresi soran pencere
-class _AdminGirisDialog extends StatefulWidget {
-  const _AdminGirisDialog();
-
-  @override
-  State<_AdminGirisDialog> createState() => _AdminGirisDialogState();
-}
-
-class _AdminGirisDialogState extends State<_AdminGirisDialog> {
-  final TextEditingController _controller = TextEditingController();
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _kontrolEt() {
-    Navigator.pop(context, _controller.text == _adminSifresi);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Admin Login'),
-      content: TextField(
-        controller: _controller,
-        obscureText: true,
-        autofocus: true,
-        decoration: const InputDecoration(labelText: 'Admin password'),
-        onSubmitted: (_) => _kontrolEt(),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        ElevatedButton(
-          style: ElevatedButton.styleFrom(backgroundColor: kAnaRenk),
-          onPressed: _kontrolEt,
-          child: const Text('Log In', style: TextStyle(color: Colors.white)),
-        ),
-      ],
     );
   }
 }

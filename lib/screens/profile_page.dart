@@ -406,6 +406,7 @@ class _ProfilePageState extends State<ProfilePage> {
       final oturum = await istek();
       await KullaniciDeposu.oturumBilgisiniKaydet(oturum);
       ApiServisi.token = oturum.token;
+      ApiServisi.adminMi.value = oturum.adminMi;
       await _kitaplariYukle(oturum.email);
       if (!mounted) return;
       setState(() {
@@ -521,6 +522,7 @@ class _ProfilePageState extends State<ProfilePage> {
   Future<void> _cikisYap() async {
     await KullaniciDeposu.oturumuKapat();
     ApiServisi.token = null;
+    ApiServisi.adminMi.value = false;
     await _kitaplariYukle(null);
     if (!mounted) return;
     setState(() {
